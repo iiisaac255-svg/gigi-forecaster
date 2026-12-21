@@ -228,6 +228,21 @@ def shrink_mc(probs: dict) -> dict:
     return {k: v / total for k, v in mixed.items()}
 
 
+def normalize_rounded(probs: dict, digits: int = 4) -> dict:
+    """Round probabilities for submission while keeping the sum exactly 1.0.
+
+    Rounding each value independently drifts the total (e.g. 1.0001),
+    which Metaculus rejects ("Values must sum to 1.0"). Put the residual
+    on the largest probability, where it distorts least."""
+    total = sum(probs.values()) or 1.0
+    out = {k: round(v / total, digits) for k, v in probs.items()}
+    residual = round(1.0 - sum(out.values()), digits)
+    if residual:
+        top = max(out, key=out.get)
+        out[top] = round(out[top] + residual, digits)
+    return out
+
+
 def widen_percentiles(pct: dict) -> dict:
     """Widen around the interpolated median by 15%."""
     median = (pct[40] + pct[60]) / 2
@@ -280,7 +295,17 @@ def build_cdf(pct: dict, q: dict) -> list[float]:
         return mapping[-1][1]
 
     cdf = [cdf_at(i / (size - 1)) for i in range(size)]
-    # standardize: minimum mass outside open bounds + min step + pmf cap
+    # Percentiles widened past a bound can make the raw CDF non-monotonic;
+    # clamp to [0, 1] and enforce non-decreasing before standardizing.
+    for i, f in enumerate(cdf):
+        cdf[i] = min(1.0, max(0.0, f))
+        if i:
+            cdf[i] = max(cdf[i], cdf[i - 1])
+    # Standardize exactly like the official template, in PMF space, so
+    # total probability mass is conserved: first point + interior steps
+    # + mass above the last point == 1.0, and a closed upper bound ends
+    # at exactly 1.0. (The old smoothing passes pushed the last point
+    # to 1.0001, which Metaculus rejects.)
     scale_lo = 0.0 if open_lo else cdf[0]
     scale_hi = 1.0 if open_hi else cdf[-1]
     span = (scale_hi - scale_lo) or 1.0
@@ -296,26 +321,43 @@ def build_cdf(pct: dict, q: dict) -> list[float]:
             out.append(0.989 * r + 0.01 * loc)
         else:
             out.append(0.99 * r + 0.01 * loc)
-    cap = 0.19 * 200 / (size - 1)
-    for _ in range(50):  # enforce monotonic, min step, cap by smoothing passes
-        changed = False
-        for i in range(1, size):
-            step = out[i] - out[i - 1]
-            if step < 0.0005:
-                out[i] = out[i - 1] + 0.0005
-                changed = True
-            elif step > cap:
-                excess = step - cap
-                out[i] -= excess / 2
-                if i + 1 < size:
-                    out[i + 1] += excess / 2
-                changed = True
-        if not changed:
+    # PMF with the outside-bound masses as first/last entries.
+    pmf = [out[0]] + [b - a for a, b in zip(out, out[1:])] + [1.0 - out[-1]]
+    cap = 0.19 * 200 / (size - 1)  # template cap incl. wiggle room
+
+    def capped(scale: float) -> list[float]:
+        return ([pmf[0]] + [min(cap, scale * v) for v in pmf[1:-1]]
+                + [pmf[-1]])
+
+    lo_s = hi_s = 1.0
+    while sum(capped(hi_s)) < 1.0:
+        hi_s *= 1.2
+    for _ in range(100):  # bisect scale so capped PMF sums to 1
+        scale = 0.5 * (lo_s + hi_s)
+        s = sum(capped(scale))
+        if s < 1.0:
+            lo_s = scale
+        else:
+            hi_s = scale
+        if s == 1.0 or hi_s - lo_s < 2e-5:
             break
-    out = [min(0.999, max(0.001, v)) for v in out]
-    for i in range(1, size):
-        out[i] = max(out[i], out[i - 1] + 0.0001)
-    return [round(v, 6) for v in out]
+    pmf = capped(scale)
+    interior = sum(pmf[1:-1]) or 1.0
+    factor = (out[-1] - out[0]) / interior
+    pmf[1:-1] = [v * factor for v in pmf[1:-1]]
+    result, running = [], 0.0
+    for v in pmf[:-1]:  # back to CDF space, dropping above-bound mass
+        running += v
+        result.append(running)
+    result = [round(v, 10) for v in result]
+    # Rounding must never break strict increase or overshoot 1.0: fix
+    # ties by nudging earlier points down, never the last point up.
+    for i in range(len(result) - 2, -1, -1):
+        if result[i] >= result[i + 1]:
+            result[i] = round(result[i + 1] - 1e-6, 10)
+    if not open_hi:
+        result[-1] = 1.0
+    return result
 
 
 def validate_cdf(cdf: list[float], q: dict) -> None:
@@ -323,7 +365,12 @@ def validate_cdf(cdf: list[float], q: dict) -> None:
     expected = (int(s["inbound_outcome_count"]) + 1
                 if q["type"] == "discrete" else 201)
     assert len(cdf) == expected, f"cdf len {len(cdf)} != {expected}"
-    assert all(0 < v < 1 for v in cdf), "cdf out of (0,1)"
+    assert all(0 <= v <= 1 for v in cdf), "cdf out of [0,1]"
+    assert cdf[0] > 0 or not q.get("open_lower_bound"), "open lower: no mass"
+    if not q.get("open_upper_bound"):
+        assert cdf[-1] == 1.0, f"closed upper: last point {cdf[-1]} != 1.0"
+    else:
+        assert cdf[-1] < 1, "open upper: no mass above bound"
     assert all(b > a for a, b in zip(cdf, cdf[1:])), "cdf not increasing"
     cap = 0.2 * 200 / (len(cdf) - 1)
     assert max(b - a for a, b in zip(cdf, cdf[1:])) <= cap + 1e-6, "pmf cap"
@@ -361,8 +408,7 @@ def forecast_question(q: dict, runs: int) -> tuple[dict, str]:
         total = sum(med.values()) or 1
         probs = shrink_mc({k: v / total for k, v in med.items()})
         payload = {"probability_yes": None,
-                   "probability_yes_per_category":
-                       {k: round(v, 4) for k, v in probs.items()},
+                   "probability_yes_per_category": normalize_rounded(probs),
                    "continuous_cdf": None}
         headline = "Probabilities: " + ", ".join(
             f"{k} {v:.1%}" for k, v in probs.items())
