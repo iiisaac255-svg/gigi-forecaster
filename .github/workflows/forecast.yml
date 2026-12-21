@@ -1,0 +1,47 @@
+name: gigi-forecaster
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+    inputs:
+      tournament:
+        default: "bot-testing-area"
+      dry_run:
+        type: boolean
+        default: true
+concurrency:
+  group: forecaster
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run forecaster
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CURRENTS_API_KEY: ${{ secrets.CURRENTS_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          GUARDIAN_API_KEY: ${{ secrets.GUARDIAN_API_KEY }}
+        run: |
+          TOURNAMENT="${{ inputs.tournament || 'minibench' }}"
+          DRY=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then DRY="--dry-run"; fi
+          python forecaster.py --tournament "$TOURNAMENT" --limit 8 --time-budget-minutes 40 $DRY
+      - name: Persist state
+        if: ${{ always() && inputs.dry_run != true }}
+        run: |
+          git config user.name "gigi-forecaster"
+          git config user.email "bot@localhost"
+          git add state.json || true
+          git diff --cached --quiet || git commit -m "state: forecasted questions"
+          git push || true
