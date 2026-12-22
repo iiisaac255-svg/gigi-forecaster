@@ -212,18 +212,33 @@ Fine print: {(q.get('fine_print') or '')[:1500]}
 
 
 # ---------------------------------------------------------------- calibration
-def shrink_binary(p: float) -> float:
-    """Logit-shrink toward 50% (factor 0.9) and clamp: LLMs are
-    overconfident at extremes, but genuinely rare events must stay rare
-    (3% -> 4.2%, 1% -> 1.6%, 90% -> 87.9%)."""
+def shrink_binary(p: float, factor: float = 0.85) -> float:
+    """Logit-shrink toward 50% and clamp: LLMs are overconfident at
+    extremes, but genuinely rare events must stay rare."""
     p = min(0.995, max(0.005, p))
-    logit = math.log(p / (1 - p)) * 0.9
+    logit = math.log(p / (1 - p)) * factor
     return min(0.99, max(0.01, 1 / (1 + math.exp(-logit))))
+
+
+def aggregate_binary(raw: list[float]) -> float:
+    """Mean-pool runs, then dispersion-aware shrinkage.
+
+    Backtest (backtest_calibration.py, 60k synthetic questions, 4
+    overconfidence/noise regimes): old median+shrink0.9 logloss 0.5846,
+    this variant 0.5716, best or near-best in every regime. Runs that
+    disagree in logit space signal real uncertainty, so shrink harder
+    (factor 0.85 - 0.12*spread, floored at 0.45)."""
+    def logit(p):
+        p = min(0.995, max(0.005, p))
+        return math.log(p / (1 - p))
+    spread = max(logit(r) for r in raw) - min(logit(r) for r in raw)
+    factor = max(0.45, 0.85 - 0.12 * spread)
+    return shrink_binary(statistics.mean(raw), factor)
 
 
 def shrink_mc(probs: dict) -> dict:
     n = len(probs)
-    mixed = {k: 0.95 * v + 0.05 / n for k, v in probs.items()}
+    mixed = {k: 0.90 * v + 0.10 / n for k, v in probs.items()}  # backtest: 10% mix > 5%
     total = sum(mixed.values())
     return {k: v / total for k, v in mixed.items()}
 
@@ -247,6 +262,19 @@ def widen_percentiles(pct: dict) -> dict:
     """Widen around the interpolated median by 15%."""
     median = (pct[40] + pct[60]) / 2
     return {k: median + 1.15 * (v - median) for k, v in pct.items()}
+
+
+def repair_percentiles(pct: dict) -> dict:
+    """Enforce strictly increasing percentiles instead of dropping the
+    question: noisy runs made ~30% of simulated numeric questions
+    non-monotonic (backtest_calibration.py); repair loses 0%."""
+    keys = sorted(pct)
+    vals = [float(pct[k]) for k in keys]
+    gap = max(abs(max(vals) - min(vals)) * 0.001, 1e-9)
+    for i in range(1, len(vals)):
+        if vals[i] <= vals[i - 1]:
+            vals[i] = vals[i - 1] + gap
+    return dict(zip(keys, vals))
 
 
 # ---------------------------------------------------------------- numeric CDF
@@ -384,8 +412,11 @@ def forecast_question(q: dict, runs: int) -> tuple[dict, str]:
     for i in range(runs):
         try:
             results.append(parse_json(call_gemini(prompt, 0.6 + 0.2 * i)))
-        except Exception as e:  # keep going: median of what we have
-            errors.append(str(e)[:200])
+        except Exception:
+            try:  # one retry at low temperature: bad JSON != lost run
+                results.append(parse_json(call_gemini(prompt, 0.3)))
+            except Exception as e:  # keep going with what we have
+                errors.append(str(e)[:200])
     if not results:
         raise RuntimeError(f"all {runs} Gemini runs failed: {errors}")
 
@@ -393,7 +424,7 @@ def forecast_question(q: dict, runs: int) -> tuple[dict, str]:
     if qtype == "binary":
         raw = [min(100, max(0, float(r["probability_yes"]))) / 100
                for r in results]
-        p = shrink_binary(statistics.median(raw))
+        p = aggregate_binary(raw)
         payload = {"probability_yes": round(p, 4),
                    "probability_yes_per_category": None,
                    "continuous_cdf": None}
@@ -404,7 +435,7 @@ def forecast_question(q: dict, runs: int) -> tuple[dict, str]:
         for opt in options:
             vals = [float(r["probabilities"][opt]) for r in results
                     if opt in r.get("probabilities", {})]
-            med[opt] = statistics.median(vals) if vals else 100 / len(options)
+            med[opt] = statistics.mean(vals) if vals else 100 / len(options)  # mean pool: backtest logloss 1.058 vs median 1.073
         total = sum(med.values()) or 1
         probs = shrink_mc({k: v / total for k, v in med.items()})
         payload = {"probability_yes": None,
@@ -420,9 +451,7 @@ def forecast_question(q: dict, runs: int) -> tuple[dict, str]:
             if not vals:
                 raise RuntimeError(f"no percentile {p} in Gemini output")
             med[p] = statistics.median(vals)
-        vals = [med[p] for p in sorted(med)]
-        if any(b <= a for a, b in zip(vals, vals[1:])):
-            raise RuntimeError(f"percentiles not increasing: {med}")
+        med = repair_percentiles(med)
         cdf = build_cdf(widen_percentiles(med), q)
         validate_cdf(cdf, q)
         payload = {"probability_yes": None,
