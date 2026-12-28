@@ -74,6 +74,16 @@
       "tournament": "minibench",
       "at": "2026-12-28T06:04:55.156502+00:00",
       "title": "What percentage of the UK population aged 16 and over will the ONS estimate identified as lesbian, gay or bisexual in 20"
+    },
+    "47598": {
+      "tournament": "minibench",
+      "at": "2026-12-28T06:59:53.142156+00:00",
+      "title": "What will the December 2026 change in total US nonfarm payrolls be, as first reported by the BLS (scheduled for January "
+    },
+    "47599": {
+      "tournament": "minibench",
+      "at": "2026-12-28T07:03:40.110856+00:00",
+      "title": "What quarterly cash dividend per share will TD SYNNEX declare in its January 2027 Q4 FY2026 results announcement?"
     }
   }
 }
