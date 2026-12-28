@@ -134,6 +134,21 @@
       "tournament": "minibench",
       "at": "2026-12-28T10:00:02.914826+00:00",
       "title": "What will the euro area youth (under-25) seasonally adjusted unemployment rate be in November 2026?"
+    },
+    "47610": {
+      "tournament": "minibench",
+      "at": "2026-12-28T11:27:01.274349+00:00",
+      "title": "What will NVIDIA's (NVDA) closing share price be on January 8, 2027?"
+    },
+    "47611": {
+      "tournament": "minibench",
+      "at": "2026-12-28T11:29:45.555577+00:00",
+      "title": "What will India's maximum all-India power demand met be on 7 January 2027, in GW?"
+    },
+    "47612": {
+      "tournament": "minibench",
+      "at": "2026-12-28T11:32:44.044479+00:00",
+      "title": "Will Los Bronces be under an SMA total-stoppage order authorised by Chile's Second Environmental Tribunal on 8 January 2"
     }
   }
 }
