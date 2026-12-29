@@ -244,6 +244,26 @@
       "tournament": "minibench",
       "at": "2026-12-29T05:20:24.154593+00:00",
       "title": "Will the System Average Price (SAP) of gas in Great Britain exceed 5.10 p/kWh on 7 January 2027?"
+    },
+    "47632": {
+      "tournament": "minibench",
+      "at": "2026-12-29T06:42:00.585365+00:00",
+      "title": "How many migrants will the Home Office report as prevented by French authorities from crossing the English Channel in th"
+    },
+    "47633": {
+      "tournament": "minibench",
+      "at": "2026-12-29T06:45:42.850501+00:00",
+      "title": "What will EIP-8560's status be on eips.ethereum.org on 9 January 2027: Final, Last Call, Review, or other?"
+    },
+    "47634": {
+      "tournament": "minibench",
+      "at": "2026-12-29T06:49:25.039223+00:00",
+      "title": "How many deaths will be registered in England and Wales in the week ending 11 December 2026, according to the ONS releas"
+    },
+    "47635": {
+      "tournament": "minibench",
+      "at": "2026-12-29T06:53:28.704755+00:00",
+      "title": "Will MediaTek's Q4 2026 revenue land below, within, or above its NT$210.1\u2013221.8bn guidance range?"
     }
   }
 }
