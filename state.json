@@ -274,6 +274,21 @@
       "tournament": "minibench",
       "at": "2026-12-29T08:02:17.016363+00:00",
       "title": "What will the front-month WTI crude oil futures settlement price be on January 8, 2027?"
+    },
+    "47638": {
+      "tournament": "minibench",
+      "at": "2026-12-29T10:48:13.942833+00:00",
+      "title": "What will the snow depth at Rein i.T. Tristenboden, South Tyrol, be on 8 January 2027?"
+    },
+    "47639": {
+      "tournament": "minibench",
+      "at": "2026-12-29T10:55:14.638854+00:00",
+      "title": "What will the preliminary January 2027 University of Michigan Index of Consumer Sentiment be?"
+    },
+    "47640": {
+      "tournament": "minibench",
+      "at": "2026-12-29T11:02:32.261056+00:00",
+      "title": "Which danger level will the Euregio avalanche bulletin assign to the Upper Ahr Valley (Hinteres Ahrntal) for 8 January 2"
     }
   }
 }
